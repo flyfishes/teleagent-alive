@@ -1,0 +1,45 @@
+{
+  "id": 1,
+  "name": "tele agent cloud desktop",
+  "homepage": "https://agent.teleai.com.cn/teleagent",
+  "user": "",
+  "password": "",
+  "wait_timeout": 60,
+  "cron": [
+    {
+      "id": "chat",
+      "cron": 1200,
+      "input_text": ["调用程序city_weather.py 参数023，获取返回数据", "调用程序city_weather.py 参数020，获取返回数据", "0571"]
+    },
+    {
+      "id": "daily_signin",
+      "cron": 86400,
+      "url": "https://agent.teleai.com.cn/meter/teleagent/user/portal/star-welfare"
+    }
+  ],
+  "headless": false,
+  "driver_path": "",
+  "status_interval": 120,
+  "status_running": "运行中",
+  "status_connecting": "连接中",
+  "mask_button_text": "开始体验",
+  "mask_timeout": 15,
+  "mask_wait": 2,
+  "cron_retry": 3,
+  "login_retry": 3,
+  "login_timeout": 40,
+  "ready_check_timeout": 20,
+  "app_ready_timeout": 10,
+  "page_wait": 5,
+  "context_wait": 15,
+  "exit_code_keyword": "退出码",
+  "success_texts": ["查询正常完成"],
+  "fail_texts": ["执行失败", "请求失败", "调用失败", "命令执行失败"],
+  "done_texts": ["已完成本轮思考与执行"],
+  "context_text": "任务上下文",
+  "signin_score_text": "每日登录积分",
+  "signin_claimed_text": "今日已领",
+  "signin_claim_text": "领取",
+  "signin_timeout": 30,
+  "restart_delay": 10
+}

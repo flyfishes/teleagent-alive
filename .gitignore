@@ -1,0 +1,24 @@
+# Python 运行产物
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 浏览器驱动缓存（Selenium 版自动下载）
+.drivers/
+
+# 本地配置（含账号密码，切勿提交；模板见 config.json.sample）
+config.json
+
+# 登录态 cookie（含会话凭据，切勿提交）
+teleagent.cookie
+teleagent.cookie.*
+
+# 运行日志与调试截图
+*.log
+_*.png
+
+# 编辑器
+.vscode/
+.idea/
