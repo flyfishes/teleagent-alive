@@ -33,7 +33,18 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 COOKIE_PATH = os.path.join(BASE_DIR, "teleagent.cookie")
 
-STATUS_SELECTOR = "[aria-label*='云电脑状态']"
+COMPUTER_SELECTOR = "button[data-slot='dialog-trigger']"
+COMPUTER_CONFIG = {
+    "title":"专属云电脑",
+    "panel_close_selector":"button:has(svg.lucide-panel-right-close)",
+    "dialog_selector":"div[role='dialog']",
+    "input_selector":'div[role="dialog"] label:has(input[value="pro"])',
+    "confirm_selector":"div[role='dialog'] div[data-slot='dialog-footer'] button[data-slot='button']",
+    "unpin_selector":"button[aria-label='取消固定预览']",
+    "switch_timeout": 15,      # 切换后等待电脑类型文本变化的秒数
+    }
+    
+STATUS_SELECTOR = "[aria-label*='云端环境状态']"
 
 # 配置缺省值：config.json 未提供或为空时使用
 DEFAULT_CONFIG = {
@@ -329,6 +340,118 @@ async def wait_app_ready(page, timeout):
             pass
         await asyncio.sleep(1)
     return False
+
+async def loc_element(page,selector,index=0):
+    loc = page.locator(selector)
+    if await loc.count() == 0:
+        return None
+    
+    return loc.first if index==0 else loc
+    
+async def _ensure_computer_button(page):
+    """返回电脑类型按钮；不在页面中（侧边栏收起）时展开一次侧边栏再查找。"""
+    el = await loc_element(page, COMPUTER_SELECTOR)
+    if el:
+        return el
+    btn = await loc_element(page, COMPUTER_CONFIG['panel_close_selector'])
+    if btn:
+        log("展开侧边栏")
+        await btn.click()
+        await asyncio.sleep(1)
+    return await loc_element(page, COMPUTER_SELECTOR)
+
+
+async def _read_computer_type(page):
+    """读取当前云电脑类型文本，如“专属云电脑”“即用云服务”，失败返回 None。"""
+    el = await _ensure_computer_button(page)
+    if not el:
+        return None
+    text = (await el.inner_text(timeout=3000) or "").strip()
+    if not text:
+        text = (await el.get_attribute("aria-label") or "").strip()
+    return text or None
+
+
+async def _close_computer_dialog(page):
+    """关闭电脑类型切换弹窗，避免遮挡后续操作。"""
+    if await loc_element(page, COMPUTER_CONFIG['dialog_selector']):
+        try:
+            await page.keyboard.press("Escape")
+        except Exception:
+            pass
+        await asyncio.sleep(0.5)
+
+
+async def switch_computer(page):
+    """确保云电脑类型为“专属云电脑”，成功（含本就满足）返回 True。
+
+    仅在进入监控前执行一次；切换后等待电脑类型文本变为目标值才判定成功，
+    失败时关闭弹窗，避免反复提交切换请求导致云桌面反复重连、分辨率变化。
+    """
+    try:
+        current = await _read_computer_type(page)
+        if current is None:
+            log("读取电脑类型失败: 未找到元素 %s" % COMPUTER_SELECTOR)
+            return False
+        if current == COMPUTER_CONFIG['title']:
+            log("云电脑类型：%s" % current)
+            return False
+
+        log("当前云电脑类型：%s，切换到 %s" % (current, COMPUTER_CONFIG['title']))
+        el = await _ensure_computer_button(page)
+        await el.click()
+        await asyncio.sleep(2)
+
+        option = await loc_element(page, COMPUTER_CONFIG['input_selector'])
+        if not option:
+            log("切换弹窗未找到选项: %s" % COMPUTER_CONFIG['input_selector'])
+            await _close_computer_dialog(page)
+            return False
+        await option.click()
+        await asyncio.sleep(0.5)
+
+        confirm = await loc_element(page, COMPUTER_CONFIG['confirm_selector'])
+        if not confirm:
+            log("切换弹窗未找到确认按钮")
+            await _close_computer_dialog(page)
+            return False
+        await confirm.click()
+
+        # 等待切换生效：电脑类型按钮文本变为目标类型
+        end = time.time() + COMPUTER_CONFIG['switch_timeout']
+        while time.time() < end:
+            await asyncio.sleep(1)
+            if await _read_computer_type(page) == COMPUTER_CONFIG['title']:
+                log("已切换到 %s" % COMPUTER_CONFIG['title'])
+                return True
+        log(
+            "切换 %s 超时（当前仍为 %s）"
+            % (COMPUTER_CONFIG['title'], await _read_computer_type(page))
+        )
+        await _close_computer_dialog(page)
+        return False
+    except Exception as e:
+        log("切换云电脑异常: %s" % str(e).split("\n")[0])
+        return False
+
+
+async def cancel_pin_preview(page, timeout=5):
+    """取消固定“云端环境只读预览”窗口（首次进入专属云电脑时会出现并处于固定状态）。"""
+    end = time.time() + timeout
+    while True:
+        btn = await loc_element(page, COMPUTER_CONFIG['unpin_selector'])
+        if btn:
+            try:
+                await btn.click()
+                log("已取消固定预览")
+                await asyncio.sleep(0.5)
+                return True
+            except Exception as e:
+                log("取消固定预览失败: %s" % str(e).split("\n")[0])
+                return False
+        if time.time() >= end:
+            return False
+        await asyncio.sleep(0.5)
 
 
 async def parse_status(page):
@@ -892,6 +1015,10 @@ async def run(page, cfg, context):
             raise RuntimeError("登录失败")
         await save_cookies(context)
     await dismiss_mask(page, cfg)
+    # 进入监控前仅执行一次电脑类型切换，避免状态检查/任务执行中反复切换导致云桌面反复重连
+    if await switch_computer(page):
+        await asyncio.sleep(5)
+        await cancel_pin_preview(page)
 
     log(
         "进入监控，状态检查间隔 %d 秒，任务数 %d"
@@ -905,7 +1032,7 @@ async def run(page, cfg, context):
         # 浏览器可能被外部关闭，每轮先确认会话可用，异常则退出重新打开
         await ensure_browser(page)
         now = time.monotonic()
-
+        
         # 6. 定期检查云电脑状态
         if now >= next_status:
             next_status = now + cfg["status_interval"]

@@ -32,6 +32,8 @@
 - Python 3.8+
 
 ```powershell
+pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
+set PYTHONUTF8=1
 pip install -r requirements.txt
 ```
 
